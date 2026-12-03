@@ -204,14 +204,14 @@ Nur CSS eingeben, keine style-Tags. HTML-Markup wird entfernt. Das Feld ist kein
 
 Validierung: automatisierte Tests für Berechtigungen, Nonce, unveränderte Daten bei fehlenden Feldern, Löschen leerer Overrides und Ausgabe-Reihenfolge von Website- und Seiten-CSS. Kein vollständiger Admin-Speicherdurchlauf in einer echten WordPress-Installation durchgeführt. Die Divi-Video-Darstellungskorrektur aus 0.8.1 ist enthalten und wurde auf fewo-almwiese.de mit nicht überlappenden Texten beobachtet.
 
-## Rechtstext-Modul (in Arbeit, noch in keinem Release)
+## Rechtstext-Modul (seit 0.10.0 im Release)
 
 Anbindung an die Rechtstexte-Zentrale legal.bbkd.de. Das Modul liegt in `includes/legal/` und ist technisch vom Content-Blocker getrennt. Es ist **standardmäßig ausgeschaltet**, ein Update allein ändert auf keiner Website etwas.
 
 - **Einstellungen → Rechtstexte:** Modul einschalten, Zentrale (Standard `https://legal.bbkd.de`), Projekt-ID und Seitenschlüssel eintragen. Der Schlüssel wird nicht wieder angezeigt. Hier nie Admin- oder Freigabe-Token der Zentrale eintragen.
 - **Ausgabe:** übernimmt die eRecht24-Shortcodes `[erecht24 type="imprint|privacy_policy|social_media|terms|withdrawal" lang="de|en" strip_title="true"]` (`terms` = AGB, `withdrawal` = Widerrufsbelehrung; beide optional, nur bei Shops), `[erecht24_widget]`, `[impressum]`, `[datenschutz]`, die Blöcke `erecht24/erecht24` und `erecht24/legal-text` sowie ein Elementor-Widget. Solange ein anderer Anbieter (z. B. das eRecht24-Plugin) diese Shortcodes belegt, bleibt er zuständig und nichts wird überschrieben.
 - **Synchronisation:** Texte werden lokal gespeichert (ohne Autoload) und ohne Abruf der Zentrale ausgeliefert. Die Zentrale meldet Neues signiert an `POST /wp-json/bb-legal/v1/push` (mit Schutz gegen Wiederholung), zusätzlich fragt WP-Cron alle 15 Minuten nach (`bb_legal_poll`). Fällt die Zentrale aus, bleibt die letzte gültige Fassung. Eine Anzeige-Bestätigung (`ack`) geht nur für Texte raus, die tatsächlich öffentlich ausgegeben wurden.
-- **Rechtsinhalte bearbeiten (wie in bb-cms):** Einstellungen → Rechtstexte, Reiter „Rechtsinhalte“: Liste der Texte mit „Bearbeiten | Ansehen“. Im Editor ist jeder Baustein ein eigenes Feld, dazu eigener Text am Anfang, nach jedem Baustein und am Ende. Ein geänderter Baustein wird ab dann nicht mehr automatisch aktualisiert (markiert, zurücksetzbar), unveränderte bleiben aktuell. Gespeichert wird per signiertem `PUT /api/v1/sites/{id}/segments/{typ}/{sprache}`; ohne Verbindung bleibt alles als lokaler Entwurf. Verbindung, Seitenschlüssel und Aktivierung stehen im Reiter „Einstellungen“.
+- **Rechtsinhalte bearbeiten:** seit 0.11.0 nur über das Formular der Zentrale direkt unter Einstellungen → Rechtstexte (siehe 0.11.0–0.11.5 unten); freier Editor nur mit „Selbst pflegen“.
 - **Eingaben:** Der Fragebogen ist im Backend bearbeitbar. Ohne Verbindung wird ein lokaler Entwurf gespeichert. Antworten der Zentrale (zusammengeführt, Konflikt, wartet auf Freigabe) werden angezeigt.
 - **Spätere Übergabe an BB Basic:** Beide Plugins melden sich über `bb_legal_register_provider()` an. Ein aktiviertes, kompatibles Modul in BB Basic übernimmt mit unveränderten Optionen, Seitenschlüssel und lokalen Texten; ist es aus, bleibt BB Consent zuständig. Ein inkompatibles Schema wird nicht zurückmigriert.
 - **Öffentliches Repository:** keine Seitenschlüssel, Tokens oder echten Rechtstexte in Code, Tests oder Issues.
@@ -239,7 +239,9 @@ Eigene Texte: Unter „Eigene Texte“ lassen sich Titel, Banner-Text, Buttons u
 
 Footer: Shortcode `[bb_consent_settings]` oder ein Menü-Link auf `#bb-consent-settings` öffnet die Einstellungen. Gestaltung über das CSS-Feld oben mit `#cc-main` (z. B. `#cc-main { --cc-btn-primary-bg: #113262; }`).
 
-Grenzen: Tracker, die ein anderes Plugin erst per JavaScript nachlädt, ohne dass eines der Muster im HTML steht, werden nicht erkannt. Optimierungsplugins dürfen die Skripte mit `data-bbmc-cmp` nicht verzögern. Cookielos konfiguriertes Matomo wird trotzdem gesperrt. Texte sind neutrale Standardtexte und keine rechtliche Prüfung. Bots (z. B. Suchmaschinen) sehen kein Banner.
+Grenzen: Tracker, die ein anderes Plugin erst per JavaScript nachlädt, ohne dass eines der Muster im HTML steht, werden nicht erkannt. Optimierungsplugins dürfen die Skripte mit `data-bbmc-cmp` nicht verzögern. Matomo mit `_paq.push(['disableCookies'])` lässt das Banner seit 0.10.3 ohne Zustimmung laden (siehe unten); Matomo mit Cookies wird gesperrt. Texte sind neutrale Standardtexte und keine rechtliche Prüfung. Bots (z. B. Suchmaschinen) sehen kein Banner.
+
+Neuen Tracker ergänzen: Eintrag in `BBMC_Cmp::SERVICES` (`includes/cmp/Cmp.php`) und ein Fall in `tests/cmp.php`. Test auf dev.bueroblanko.de mit einem mu-plugin, das einen synthetischen Code (z. B. GA `G-TEST000000`) ausgibt.
 
 Geprüft: `php tests/cmp.php` (13 Tracker-Varianten, unveränderte fremde Skripte, noscript, Resource-Hints, Versionswechsel, Schutz vor zweitem Cookie-Plugin) und Headless-Chrome mit gefiltertem Testseiten-HTML: vor der Entscheidung und nach „Nur notwendige“ keine Anfragen an Google oder Facebook, nach „Alle akzeptieren“ laden beide, nach Neuladen automatisch, nach Widerruf über den Footer-Link wieder keine.
 
