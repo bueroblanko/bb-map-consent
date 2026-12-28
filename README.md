@@ -368,7 +368,7 @@ Eigene Texte, die hinter einem Baustein stehen, der für die Website nicht mehr 
 
 Korrektur zu 0.10.23: Der Knopf „Finanzierungsrechner laden“ tat nichts, weil der Dienst im Skript keinen Einwilligungsschlüssel hatte. Ein Test prüft jetzt für jeden Platzhalter-Dienst, dass der Schlüssel existiert.
 
-## Noch ohne Version: Google Consent Mode v2 und Tag Manager unter Statistik (Anlass silithium.de)
+## 0.13.0: Google Consent Mode v2 und Tag Manager unter Statistik (Anlass silithium.de)
 
 Zwei neue Einstellungen im Kasten „Cookie-Banner für Tracking“, beide je Website und standardmäßig wie bisher:
 
