@@ -368,6 +368,25 @@ Eigene Texte, die hinter einem Baustein stehen, der für die Website nicht mehr 
 
 Korrektur zu 0.10.23: Der Knopf „Finanzierungsrechner laden“ tat nichts, weil der Dienst im Skript keinen Einwilligungsschlüssel hatte. Ein Test prüft jetzt für jeden Platzhalter-Dienst, dass der Schlüssel existiert.
 
+## Noch ohne Version: Google Consent Mode v2 und Tag Manager unter Statistik (Anlass silithium.de)
+
+Zwei neue Einstellungen im Kasten „Cookie-Banner für Tracking“, beide je Website und standardmäßig wie bisher:
+
+- **Google Consent Mode v2** (Option `bbmc_cmp_consent_mode`, Standard aus): direkt nach `<head>` (hinter `<meta charset>`)
+  steht `gtag('consent','default',…)` mit `analytics_storage`, `ad_storage`, `ad_user_data` und `ad_personalization` auf
+  `denied`. Liegt eine gültige Auswahl im Browser (`bbmc_cmp`, gleiche Revision), folgt auf jeder Seite sofort
+  `gtag('consent','update',…)`. Nach der Entscheidung im Banner und nach jeder Änderung ebenso. Statistik steuert
+  `analytics_storage`, Marketing die drei `ad_*`. Nach jedem Update `dataLayer.push({event:'consent_update'})`.
+  Google-Dienste bleiben gesperrt, bis zugestimmt ist (Basic-Modus). Damit das Update vor dem Start des Tag Managers im
+  dataLayer steht, stehen hinter dem Code zwei gesperrte Skripte (Statistik, Marketing), die CookieConsent vor den
+  Trackern ausführt (`consent_mode_code` in `includes/cmp/Cmp.php`). Ohne den Schalter bleibt die Ausgabe byte-gleich.
+- **Google Tag Manager unter** Marketing (Standard) oder Statistik (Option `bbmc_cmp_gtm_category`). Statistik ändert
+  die Revision, Besucher werden neu gefragt. Gibt es auf der Seite sonst keinen Marketing-Dienst, hat das Banner keine
+  Kategorie Marketing und die `ad_*`-Werte bleiben `denied`.
+
+Geprüft mit `php tests/cmp.php` und im Browser (CookieConsent 3.1.0): erster Besuch nur `default`; „Alle akzeptieren“,
+„Nur essenzielle“ und eigene Auswahl je einmal `update` und `consent_update`, jeweils vor `gtm.js`; Neuladen gleich.
+
 ## 0.12.0: Karte in Kundenfarben mit [bb_karte]
 
 Neuer Shortcode für eine eigene Karte statt Google Maps oder Snazzy Maps:

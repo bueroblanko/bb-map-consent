@@ -108,8 +108,11 @@
     categories,
     // Already running Google tags would rewrite their cookies when the page unloads for the reload.
     onConsent: announce,
+    // Consent Mode (Cmp.php, consent_mode_code): also a plain „Nur essenzielle“ is reported once.
+    onFirstConsent: () => { if (config.consentMode && window.bbmcConsent) window.bbmcConsent(); },
     onChange: () => {
       announce();
+      if (config.consentMode && window.bbmcConsent) return window.bbmcConsent();
       if (typeof window.gtag !== 'function') return;
       const state = (category) => (window.CookieConsent.acceptedCategory(category) ? 'granted' : 'denied');
       window.gtag('consent', 'update', {analytics_storage: state('analytics'), ad_storage: state('marketing'), ad_user_data: state('marketing'), ad_personalization: state('marketing')});
