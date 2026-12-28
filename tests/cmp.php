@@ -161,4 +161,32 @@ $plainPage = '<html><head></head><body><a href="#bb-consent-settings" class="bbm
 $outPlain = BBMC_Cmp::output($plainPage);
 cmp_check(strpos($outPlain, 'id="bbmc-cmp-config"') !== false && strpos($outPlain, 'bbmc-cmp-nolinks') === false, 'banner shown without services');
 cmp_check(strpos(file_get_contents(__DIR__.'/../includes/cmp/cmp.js'), "description_none") !== false && isset(BBMC_Cmp::TEXT_FIELDS['description_none'], BBMC_Cmp::TEXT_FIELDS['ok']), 'texts for banner without services');
+// Consent Mode v2: off by default (page unchanged), on = default "denied" right after <head>/<meta charset>, before every tracker.
+$cmPage = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>x</title></head><body></body></html>';
+$options[BBMC_Cmp::TRACKING] = ['gtm' => 'GTM-WV2D9XCC'];
+$cmOff = BBMC_Cmp::output($cmPage);
+cmp_check(strpos($cmOff, "'consent'") === false && strpos($cmOff, 'consentMode') === false && strpos($cmOff, 'data-category="marketing" data-bbmc-service="google_tag_manager"') !== false, 'consent mode off by default');
+$options[BBMC_Cmp::CONSENT_MODE] = true;
+$cmOn = BBMC_Cmp::output($cmPage);
+$def = strpos($cmOn, "g('consent','default',{analytics_storage:'denied',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'})");
+cmp_check($def > strpos($cmOn, '<meta charset="utf-8">') && $def < strpos($cmOn, '<title>') && $def < strpos($cmOn, 'GTM-WV2D9XCC'), 'consent default first in head');
+cmp_check(strpos($cmOn, "d.push({event:'consent_update'})") !== false && strpos($cmOn, '"consentMode":true') !== false, 'consent update event and config');
+$rev = json_decode(preg_replace('~^.*id="bbmc-cmp-config">(.*?)</script>.*$~s', '$1', $cmOn), true)['revision'];
+cmp_check(strpos($cmOn, 'p.revision===' . $rev . '&&') !== false, 'stored choice only with current revision');
+cmp_check(preg_match_all('~<script type="text/plain" data-category="(analytics|marketing)" data-bbmc-cmp="1"[^>]*>window\.bbmcConsent&&window\.bbmcConsent\(\);</script>~', $cmOn) === 2, 'update triggers per category');
+[$again] = BBMC_Cmp::filter($cmOn);
+cmp_check($again === $cmOn, 'own consent mode code is never blocked');
+cmp_check(strpos(BBMC_Cmp::add_consent_mode('<html><header></header>', 1), '<script') === 0 && strpos(BBMC_Cmp::add_consent_mode('<head lang="de"><title>', 1), '<head lang="de"><script') === 0, 'consent mode position');
+cmp_check(strpos(file_get_contents(__DIR__.'/../includes/cmp/cmp.js'), 'config.consentMode && window.bbmcConsent') !== false, 'cmp.js reports choice');
+// Tag Manager per site: marketing by default, analytics when set; moving it asks visitors again.
+$gtmRev = BBMC_Cmp::config(['google_tag_manager'], '')['revision'];
+cmp_check(BBMC_Cmp::category('google_tag_manager') === 'marketing' && BBMC_Cmp::category('google_ads') === 'marketing', 'gtm marketing default');
+$options[BBMC_Cmp::GTM_CATEGORY] = 'analytics';
+[$gtmOut] = BBMC_Cmp::filter(BBMC_Cmp::snippet('gtm', 'GTM-WV2D9XCC'));
+$gtmConfig = BBMC_Cmp::config(['google_tag_manager', 'google_ads'], '');
+cmp_check(strpos($gtmOut, '<script type="text/plain" data-category="analytics" data-bbmc-service="google_tag_manager"') === 0 && $gtmConfig['categories'] === ['analytics' => ['Google Tag Manager'], 'marketing' => ['Google Ads']], 'gtm analytics '.json_encode($gtmConfig['categories']));
+cmp_check(BBMC_Cmp::config(['google_tag_manager'], '')['revision'] !== $gtmRev && BBMC_Cmp::config(['matomo'], '')['revision'] === $r1, 'gtm move bumps revision only with gtm');
+cmp_check(BBMC_Cmp::category('google_analytics') === 'analytics' && BBMC_Cmp::category('meta_pixel') === 'marketing', 'other categories fixed');
+unset($options[BBMC_Cmp::GTM_CATEGORY], $options[BBMC_Cmp::CONSENT_MODE]);
+$options[BBMC_Cmp::TRACKING] = [];
 echo "CMP: ".count($cases)." trackers, untouched scripts, noscript, hints, revision, injection and other-CMP guard, tracking IDs and Borlabs import passed\n";

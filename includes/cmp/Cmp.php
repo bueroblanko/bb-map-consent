@@ -15,6 +15,10 @@ final class BBMC_Cmp {
     const LINKS = 'bbmc_cmp_links';
     const ADDRESS = 'bbmc_cmp_address';
     const TRACKING = 'bbmc_cmp_tracking';
+    /** Google Consent Mode v2 (basic): default "denied" before all Google tags, update after the choice. Default off. */
+    const CONSENT_MODE = 'bbmc_cmp_consent_mode';
+    /** Category of the Google Tag Manager on this site: marketing (default) or analytics. */
+    const GTM_CATEGORY = 'bbmc_cmp_gtm_category';
     /**
      * Tracking IDs BB Consent writes itself (e.g. after Borlabs, which used to output them).
      * key => [label, pattern, placeholder, upper-case]. The code is added to the page before the
@@ -97,6 +101,14 @@ final class BBMC_Cmp {
         }
         return '';
     }
+    /** Category of a tracker; only the Tag Manager can be moved per site (setting GTM_CATEGORY). */
+    public static function category($id) {
+        if ($id === 'google_tag_manager' && get_option(self::GTM_CATEGORY, 'marketing') === 'analytics') { return 'analytics'; }
+        return self::SERVICES[$id][1];
+    }
+    public static function consent_mode() {
+        return (bool) get_option(self::CONSENT_MODE, false);
+    }
     /** Which known service a script tag (complete element) belongs to, or ''. */
     public static function classify_script($tag) {
         $open = substr($tag, 0, strpos($tag, '>') + 1);
@@ -124,7 +136,7 @@ final class BBMC_Cmp {
                 $found[$id] = true;
                 $open = substr($tag, 0, strpos($tag, '>') + 1);
                 $inactive = preg_replace('~\stype\s*=\s*(?:"[^"]*"|\x27[^\x27]*\x27|[^\s>]+)~i', '', $open);
-                $inactive = '<script type="text/plain" data-category="' . self::SERVICES[$id][1] . '" data-bbmc-service="' . $id . '"' . substr($inactive, 7);
+                $inactive = '<script type="text/plain" data-category="' . self::category($id) . '" data-bbmc-service="' . $id . '"' . substr($inactive, 7);
                 return $inactive . substr($tag, strlen($open));
             }
             if (stripos($tag, '<noscript') === 0) {
@@ -176,21 +188,50 @@ final class BBMC_Cmp {
             $label = strpos($id, 'ext_') === 0 ? self::EXTERNAL[substr($id, 4)] : self::SERVICES[$id][0];
             if (isset(self::PROVIDERS[$id])) { $providers[$label] = self::PROVIDERS[$id]; }
             if (strpos($id, 'ext_') === 0) { $external[substr($id, 4)] = $label; continue; }
-            $categories[self::SERVICES[$id][1]][] = $label;
+            $categories[self::category($id)][] = $label;
         }
         if ($external) { $categories['external'] = array_values($external); }
-        // A newly seen service changes the revision, so earlier decisions are asked for again.
-        return ['privacy' => $privacy, 'imprint' => $imprint, 'categories' => $categories, 'texts' => (object) self::clean_texts($texts), 'address' => $address === 'du' ? 'du' : 'sie', 'external' => (object) $external, 'providers' => (object) $providers, 'revision' => $seen ? (int) sprintf('%u', crc32(implode(',', $seen))) % 1000000 + 1 : 0];
+        // A newly seen service changes the revision, so earlier decisions are asked for again. So does moving the Tag Manager to analytics.
+        $key = implode(',', $seen) . (in_array('google_tag_manager', $seen, true) && self::category('google_tag_manager') !== 'marketing' ? ';gtm=analytics' : '');
+        return ['privacy' => $privacy, 'imprint' => $imprint, 'categories' => $categories, 'texts' => (object) self::clean_texts($texts), 'address' => $address === 'du' ? 'du' : 'sie', 'external' => (object) $external, 'providers' => (object) $providers, 'revision' => $seen ? (int) sprintf('%u', crc32($key)) % 1000000 + 1 : 0];
     }
     public static function inject($html, array $config, $base, $version) {
         $css = '<link rel="stylesheet" id="bbmc-cmp-css" href="' . esc_url($base . 'vendor/cookieconsent.css?ver=' . $version) . '" media="all">';
         $js = '<script type="application/json" id="bbmc-cmp-config">' . wp_json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) . '</script>'
             . '<script data-bbmc-cmp="1" data-no-optimize="1" data-no-defer="1" data-cfasync="false" src="' . esc_url($base . 'vendor/cookieconsent.umd.js?ver=' . $version) . '"></script>'
             . '<script data-bbmc-cmp="1" data-no-optimize="1" data-no-defer="1" data-cfasync="false" src="' . esc_url($base . 'cmp.js?ver=' . $version) . '"></script>';
+        if (!empty($config['consentMode'])) { $html = self::add_consent_mode($html, (int) $config['revision']); }
         $head = stripos($html, '</head>');
         $html = $head === false ? $css . $html : substr_replace($html, $css, $head, 0);
         $body = strripos($html, '</body>');
         return $body === false ? $html . $js : substr_replace($html, $js, $body, 0);
+    }
+    /**
+     * Consent Mode v2 (basic) at the very start of <head>, before every Google tag: default "denied", then the stored choice
+     * (same storage and revision as CookieConsent) on every page view. Analytics drives analytics_storage, marketing the three ad_* keys.
+     * The two blocked scripts run when CookieConsent activates a category, before the trackers that follow them, so the update
+     * reaches the dataLayer before the Tag Manager starts. bbmcConsent() pushes only changes, each followed by the event consent_update.
+     */
+    public static function consent_mode_code($revision) {
+        $attr = ' data-bbmc-cmp="1" data-no-optimize="1" data-no-defer="1" data-cfasync="false"';
+        $js = "(function(w){var d=w.dataLayer=w.dataLayer||[],g=function(){d.push(arguments);};w.gtag=w.gtag||g;"
+            . "g('consent','default',{analytics_storage:'denied',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});"
+            . "w.bbmcConsent=function(c){var cc=w.CookieConsent;if(!c){if(!cc)return;c=['analytics','marketing'].filter(function(k){return cc.acceptedCategory(k);});}"
+            . "var a=c.indexOf('analytics')>-1?'granted':'denied',m=c.indexOf('marketing')>-1?'granted':'denied',s={analytics_storage:a,ad_storage:m,ad_user_data:m,ad_personalization:m},j=JSON.stringify(s);"
+            . "if(j===w.bbmcConsentState)return;w.bbmcConsentState=j;g('consent','update',s);d.push({event:'consent_update'});};"
+            . "try{var p=JSON.parse(w.localStorage.getItem('bbmc_cmp')||'null');if(p&&p.revision===" . (int) $revision . "&&Array.isArray(p.categories)&&!(p.expirationTime<Date.now()))w.bbmcConsent(p.categories);}catch(e){}"
+            . "})(window);";
+        $code = '<script' . $attr . '>' . $js . '</script>';
+        foreach (['analytics', 'marketing'] as $category) { $code .= '<script type="text/plain" data-category="' . $category . '"' . $attr . '>window.bbmcConsent&&window.bbmcConsent();</script>'; }
+        return $code;
+    }
+    /** After <head> (and a <meta charset> right behind it), else at the start of the page. */
+    public static function add_consent_mode($html, $revision) {
+        $code = self::consent_mode_code($revision);
+        if (!preg_match('~<head\b[^>]*>~i', $html, $m, PREG_OFFSET_CAPTURE)) { return $code . $html; }
+        $pos = $m[0][1] + strlen($m[0][0]);
+        if (preg_match('~\G\s*<meta\s+charset\b[^>]*>~i', $html, $c, 0, $pos)) { $pos += strlen($c[0]); }
+        return substr_replace($html, $code, $pos, 0);
     }
     public static function output($html) {
         if (stripos($html, '<html') === false) { return $html; }
@@ -201,6 +242,7 @@ final class BBMC_Cmp {
         // Switched on means shown: without a service that needs consent the banner says so (cmp.js, text description_none).
         $config = self::config($seen, self::privacy_url(), (array) get_option(self::TEXTS, []), get_option(self::ADDRESS, 'sie'), self::imprint_url());
         if (class_exists('BBMC_Look')) { $config['look'] = BBMC_Look::client(); }
+        if (self::consent_mode()) { $config['consentMode'] = true; }
         return self::inject($html, $config, plugins_url('', __FILE__) . '/', BBMC_VERSION);
     }
     /** Valid IDs only, normalised; $invalid collects labels of entries that were dropped. */
@@ -390,6 +432,8 @@ final class BBMC_Cmp {
             if ($invalid) { add_settings_error(self::TRACKING, 'bbmc_tracking', 'Nicht gespeichert, Format passt nicht: ' . implode(', ', $invalid) . '.', 'error'); }
             return $clean;
         }]);
+        register_setting('bbmc_cmp', self::CONSENT_MODE, ['type' => 'boolean', 'default' => false, 'sanitize_callback' => function ($v) { return (bool) $v; }]);
+        register_setting('bbmc_cmp', self::GTM_CATEGORY, ['type' => 'string', 'default' => 'marketing', 'sanitize_callback' => function ($v) { return $v === 'analytics' ? 'analytics' : 'marketing'; }]);
         add_filter('option_page_capability_bbmc_cmp', function () { return 'manage_options'; });
     }
     public static function reset() {
@@ -433,6 +477,11 @@ final class BBMC_Cmp {
             $id = 'bbmc_cmp_link_' . $key;
             echo '<div class="bb-f w2"><label for="' . $id . '">' . esc_html($label) . '</label><input id="' . $id . '" name="' . self::LINKS . '[' . $key . ']" type="url" value="' . esc_attr(isset($links[$key]) ? $links[$key] : '') . '" placeholder="' . esc_attr($hint) . '" spellcheck="false" autocomplete="off"></div>';
         }
+        echo '<div class="bb-f w4"><label class="bb-switch"><input type="checkbox" name="' . self::CONSENT_MODE . '" value="1"' . checked(self::consent_mode(), true, false) . '><span><strong>Google Consent Mode v2</strong><small>Setzt vor allen Google-Codes die Einwilligung auf „abgelehnt“ und meldet danach die Auswahl im Banner (Statistik: analytics_storage, Marketing: ad_storage, ad_user_data, ad_personalization) mit dem Ereignis <code>consent_update</code> im dataLayer. Google-Dienste laden weiter erst nach Zustimmung.</small></span></label></div>';
+        $gtm = get_option(self::GTM_CATEGORY, 'marketing') === 'analytics' ? 'analytics' : 'marketing';
+        echo '<div class="bb-f w2"><span class="bb-label">Google Tag Manager unter</span><div class="bb-seg" role="radiogroup" aria-label="Kategorie Google Tag Manager">';
+        foreach (['marketing' => 'Marketing', 'analytics' => 'Statistik'] as $key => $label) { echo '<label><input type="radio" name="' . self::GTM_CATEGORY . '" value="' . $key . '"' . checked($gtm, $key, false) . '><span>' . $label . '</span></label>'; }
+        echo '</div></div>';
         echo '</div></div><div class="bb-card-foot">';
         submit_button('Speichern', 'primary', 'submit', false);
         echo '</div></section>';
@@ -463,7 +512,7 @@ final class BBMC_Cmp {
         submit_button('Texte speichern', 'primary', 'submit', false);
         echo '</div></details></form>';
         $seen = (array) get_option(self::SEEN, []);
-        $labels = array_map(function ($id) { return self::SERVICES[$id][0] . ' · ' . self::CATEGORIES[self::SERVICES[$id][1]]; }, array_intersect($seen, array_keys(self::SERVICES)));
+        $labels = array_map(function ($id) { return self::SERVICES[$id][0] . ' · ' . self::CATEGORIES[self::category($id)]; }, array_intersect($seen, array_keys(self::SERVICES)));
         foreach ($seen as $id) { if (strpos($id, 'ext_') === 0 && isset(self::EXTERNAL[substr($id, 4)])) { $labels[] = self::EXTERNAL[substr($id, 4)] . ' · ' . self::CATEGORIES['external']; } }
         echo '<section class="bb-card"><header><h2>Erkannte Dienste</h2><p>Das Banner nennt alle Dienste, die bisher auf einer Seite gefunden wurden.</p></header><div class="bb-card-body">' . ($labels ? '<p class="bb-chips"><span>' . implode('</span><span>', array_map('esc_html', $labels)) . '</span></p>' : '<p class="bb-empty">Noch nichts erkannt. Seiten im Frontend aufrufen.</p>') . '</div>';
         if ($seen) {
